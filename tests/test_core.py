@@ -400,9 +400,21 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(data["counts"]["failed"], 0)
 
     def test_cli_service_lazy_import_message(self) -> None:
+        import unittest.mock
+        import agy_tasks
+
         err_buf = io.StringIO()
-        with contextlib.redirect_stderr(err_buf):
-            rc = cli_main(["service", "status"])
+        had_attr = hasattr(agy_tasks, "service")
+        prev_attr = getattr(agy_tasks, "service", None)
+        if had_attr:
+            delattr(agy_tasks, "service")
+        try:
+            with unittest.mock.patch.dict(sys.modules, {"agy_tasks.service": None}):
+                with contextlib.redirect_stderr(err_buf):
+                    rc = cli_main(["service", "status"])
+        finally:
+            if had_attr:
+                setattr(agy_tasks, "service", prev_attr)
         self.assertEqual(rc, 1)
         self.assertIn("service", err_buf.getvalue().lower())
 
