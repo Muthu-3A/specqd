@@ -50,7 +50,7 @@ agy-tasks start
 
 ## Dispatching a Task
 
-Write a Markdown file (`<slug>.md`) directly into `{resolved_tasks}` (use an atomic write or temp-then-rename for large specs). The watcher claims pending `.md` files automatically and runs each in an isolated workspace.
+Write a Markdown file (`<slug>.md`) into `{resolved_tasks}`. If assembling a spec incrementally via shell scripts, write to `_<slug>.md` (or `<slug>.tmp.md`) first and atomically rename to `<slug>.md` when complete (`README.md`, `.*`, `_*`, `*.tmp.md`, and `*.partial.md` are ignored by the watcher).
 
 ### Task Specification Template
 
@@ -63,6 +63,9 @@ repo: {example_repo}
 base_ref: HEAD
 timeout: 1800
 sandbox: false
+skip_permissions: false
+# pass_env:
+#   - ANTHROPIC_API_KEY
 ---
 
 # Objective
@@ -76,14 +79,16 @@ Describe the exact goal, constraints, and verification steps.
 | --- | --- | --- |
 | `title` | First `# Heading` or filename | Human-readable task title |
 | `id` / `slug` | Filename stem | Slug used for run directory & git branch `task/<run_id>` |
-| `runner` / `agent` | `agy` | Registered runner backend |
+| `runner` / `agent` | `agy` | Registered runner backend (`agy`, `claude`, `codex`, `gemini`) |
 | `repo` / `repository` | *(none)* | Git repository path; creates an isolated `git worktree` when set |
 | `base_ref` / `branch` | `HEAD` | Base ref for the isolated git worktree |
 | `add_dirs` | `[]` | Extra directories to grant access to (`--add-dir`) |
+| `pass_env` | `[]` | Explicit host environment variables to forward to the worker |
 | `model` | *(runner default)* | Optional model override |
 | `effort` | *(runner default)* | Optional reasoning effort override |
 | `timeout` | `1800` | Max runtime in seconds |
 | `sandbox` | `false` | Enable runner sandbox mode |
+| `skip_permissions` | `false` | Opt in (`true`) to bypass interactive runner permission checks |
 
 ## Inspecting Results
 
@@ -103,10 +108,10 @@ Queue root: `{resolved_tasks}`
 
 ## Directory Layout
 
-- `{resolved_tasks}/<task>.md` — Drop pending Markdown task specs here (`README.md` and dotfiles are ignored).
-- `processing/` — Tasks currently claimed and executing.
-- `completed/` — Structured `.result.md` reports for succeeded tasks.
-- `failed/` — Structured `.result.md` reports for failed or timed-out tasks.
+- `{resolved_tasks}/<task>.md` — Drop pending Markdown task specs here (`README.md`, `.*`, `_*`, `*.tmp.md`, and `*.partial.md` are ignored).
+- `processing/` — Tasks currently claimed and executing (tracked with `.worker.json` PID leases).
+- `completed/` — Archived `<run_id>.md` specs and `<run_id>.result.md` reports for succeeded tasks.
+- `failed/` — Archived `<run_id>.md` specs and `<run_id>.result.md` reports for failed or timed-out tasks.
 - `runs/` — Isolated per-task working directories (`git worktree` or standalone `git init` sandbox).
 - `logs/` — Daemon log (`watcher.log`) and per-task execution logs (`<run_id>.log`).
 
@@ -119,8 +124,8 @@ agy-tasks status                # Show daemon status and queue counts
 agy-tasks status --json         # Machine-readable status output
 agy-tasks logs -n 100           # Tail watcher.log
 agy-tasks run-once              # Drain current queue in foreground and exit
-agy-tasks restart               # Restart background watcher
-agy-tasks stop                  # Stop background watcher
+agy-tasks restart               # Gracefully stop active workers & watcher, then start fresh
+agy-tasks stop                  # Gracefully stop active workers & background watcher
 ```
 
 ## Example Task File
@@ -133,6 +138,7 @@ title: Example autonomous task
 id: example-task
 runner: agy
 timeout: 1800
+skip_permissions: false
 ---
 
 # Objective

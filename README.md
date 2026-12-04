@@ -63,18 +63,25 @@ Single-instance locking is enforced natively per OS (`msvcrt` on Windows, `fcntl
 ### 4. Drop a Task & Check Status
 
 ```bash
+# Write directly, or stage to _draft.md and rename atomically:
 cp examples/01-standalone-research.md ~/.gemini/tasks/
 agy-tasks status
 agy-tasks logs -n 50
 ```
 
+> **Staging tip:** `README.md`, dotfiles (`.*`), underscore-prefixed drafts (`_draft.md`), `*.tmp.md`, and `*.partial.md` are ignored by the watcher so half-written specs are never picked up early. UTF-8, UTF-16 (Windows PowerShell 5.1 default), UTF-32, and CP1252 encodings are all decoded automatically.
+
 When finished, inspect `~/.gemini/tasks/completed/<run-id>.result.md` and `~/.gemini/tasks/logs/<run-id>.log`.
 
 ---
 
-## Workspace Isolation Modes
+## Workspace & Security Isolation
 
-Every task runs in its own directory under `runs/<run-id>/` with `GEMINI_TASK_WORKER=1` set and parent session variables stripped, preventing workers from recursively re-delegating tasks.
+Every task runs in its own directory under `runs/<run-id>/` with `GEMINI_TASK_WORKER=1` set:
+
+- **Permission Checks Enforced by Default (`skip_permissions: false`)**: Workers honor your CLI's configured permission grants and sandboxes unless you explicitly opt in via `skip_permissions: true` in frontmatter (or `--skip-permissions` on `agy-tasks start`).
+- **Secret-Scrubbed Environment (`SAFE_ENV_VARS`)**: Workers only inherit essential OS system paths (`PATH`, `HOME`, `SystemRoot`, TLS cert bundles, etc.)—API keys, tokens, and cloud secrets in your shell are **not** leaked to workers unless explicitly listed in `pass_env: [VAR_NAME]`. Parent Antigravity IDE session tokens are always stripped.
+- **Process-Tree Lifecycle**: `agy-tasks stop` and `restart` cleanly terminate in-flight worker process trees (POSIX process groups + Windows `KILL_ON_JOB_CLOSE` Job Objects & `.worker.json` leases) and return interrupted specs to the queue only after old worker processes have exited, preventing duplicate concurrent runs.
 
 1. **Standalone Isolated Directory** *(default when `repo:` is omitted)*
    Creates `runs/<run-id>/`, runs `git init -q` inside it, and copies the spec to `TASK_SPEC.md`. The local `.git` boundary stops upward `AGENTS.md` / `CLAUDE.md` rule discovery so the worker stays focused on its own sandbox.
@@ -117,11 +124,12 @@ Commit your changes to the current worktree branch when tests pass.
 | `repo` *(alias: `repository`)* | `path` | `null` | Path to an existing git repository. Enables **Git Worktree** isolation mode. |
 | `base_ref` *(alias: `branch`)* | `string` | `HEAD` | Git ref/branch to branch `task/<run-id>` from in worktree mode. |
 | `add_dirs` | `list[path]` | `[]` | Extra directories granted to the worker CLI alongside the isolated run directory. |
+| `pass_env` | `list[string]` | `[]` | Explicit host environment variable names forwarded into the scrubbed worker environment. |
 | `model` | `string` | Runner default | Model identifier passed to the underlying agent CLI. |
 | `effort` | `string` | Runner default | Reasoning/effort level forwarded to runners that support it. |
 | `timeout` | `int` (seconds) | `1800` | Maximum wall-clock runtime before the worker is terminated (exit code `124`). |
 | `sandbox` | `bool` | `false` | Enable runner sandbox mode when supported by the agent CLI. |
-| `skip_permissions` | `bool` | `true` | Skip interactive permission prompts for unattended headless execution. |
+| `skip_permissions` | `bool` | `false` | Opt in (`true`) to skip interactive permission prompts (`"false"` / `false` keeps checks enabled). |
 
 See ready-to-run specs in [`examples/`](examples/):
 - [`examples/01-standalone-research.md`](examples/01-standalone-research.md) — Standalone isolated research & report generation.

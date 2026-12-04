@@ -60,6 +60,10 @@ class TaskPaths:
         return self.root / ".watcher.pid"
 
     @property
+    def stop_file(self) -> Path:
+        return self.root / ".watcher.stop"
+
+    @property
     def watcher_log(self) -> Path:
         return self.logs / "watcher.log"
 

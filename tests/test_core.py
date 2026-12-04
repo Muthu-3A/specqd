@@ -157,14 +157,21 @@ class TestRunners(unittest.TestCase):
             metadata={},
         )
         base_env = {var: "secret" for var in STRIPPED_ENV_VARS}
-        base_env["KEEP_ME"] = "ok"
+        base_env["OPENAI_API_KEY"] = "sk-should-not-leak"
+        base_env["AWS_SECRET_ACCESS_KEY"] = "aws-should-not-leak"
+        base_env["EXPLICIT_ALLOWED"] = "explicit-ok"
+        base_env["PATH"] = "/usr/bin"
+        spec.metadata["pass_env"] = ["EXPLICIT_ALLOWED", "ANTIGRAVITY_CSRF_TOKEN"]
 
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             env = build_worker_env(spec, run_dir, base_env=base_env)
             for var in STRIPPED_ENV_VARS:
                 self.assertNotIn(var, env)
-            self.assertEqual(env["KEEP_ME"], "ok")
+            self.assertNotIn("OPENAI_API_KEY", env)
+            self.assertNotIn("AWS_SECRET_ACCESS_KEY", env)
+            self.assertEqual(env["PATH"], "/usr/bin")
+            self.assertEqual(env["EXPLICIT_ALLOWED"], "explicit-ok")
             self.assertEqual(env["GEMINI_TASK_WORKER"], "1")
             self.assertEqual(env["GEMINI_TASK_ID"], spec.run_id)
             self.assertEqual(env["GEMINI_TASK_RUN_DIR"], str(run_dir.resolve()))
@@ -192,6 +199,11 @@ class TestRunners(unittest.TestCase):
                         "add_dirs": [tmp],
                     },
                 )
+                cmd_default = build_command("agy", spec, "hello prompt", extra_dirs=[Path(tmp)])
+                self.assertEqual(cmd_default[0], str(fake_bin.resolve()))
+                self.assertNotIn("--dangerously-skip-permissions", cmd_default)
+
+                spec.metadata["skip_permissions"] = True
                 cmd = build_command("agy", spec, "hello prompt", extra_dirs=[Path(tmp)])
                 self.assertEqual(cmd[0], str(fake_bin.resolve()))
                 self.assertIn("--dangerously-skip-permissions", cmd)

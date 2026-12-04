@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -12,28 +13,43 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from agy_tasks import __version__
-from agy_tasks.locks import read_watcher_status, terminate_pid
+from agy_tasks.locks import is_pid_alive, kill_process_tree, read_watcher_status
 from agy_tasks.paths import TaskPaths, resolve_tasks_dir
+from agy_tasks.runners import STRIPPED_ENV_VARS
 from agy_tasks.templates import render_dispatcher_agents_md, render_tasks_readme_md
-from agy_tasks.watcher import list_pending_tasks, run_watcher
+from agy_tasks.watcher import cleanup_orphaned_workers, list_pending_tasks, run_watcher
 
 
-def _count_md_files(directory: Path) -> int:
+def _count_processing_files(directory: Path) -> int:
     if not directory.is_dir():
         return 0
     return sum(
         1
         for entry in directory.iterdir()
-        if entry.is_file() and not entry.name.startswith(".") and entry.suffix.lower() == ".md"
+        if entry.is_file()
+        and not entry.name.startswith((".", "_"))
+        and entry.suffix.lower() == ".md"
+    )
+
+
+def _count_result_files(directory: Path) -> int:
+    if not directory.is_dir():
+        return 0
+    return sum(
+        1
+        for entry in directory.iterdir()
+        if entry.is_file()
+        and not entry.name.startswith(".")
+        and entry.name.lower().endswith(".result.md")
     )
 
 
 def _queue_counts(paths: TaskPaths) -> dict[str, int]:
     return {
         "pending": len(list_pending_tasks(paths)),
-        "processing": _count_md_files(paths.processing),
-        "completed": _count_md_files(paths.completed),
-        "failed": _count_md_files(paths.failed),
+        "processing": _count_processing_files(paths.processing),
+        "completed": _count_result_files(paths.completed),
+        "failed": _count_result_files(paths.failed),
     }
 
 
@@ -54,6 +70,8 @@ def _package_source_root() -> Path:
 
 def _build_daemon_env() -> dict[str, str]:
     env = dict(os.environ)
+    for var in STRIPPED_ENV_VARS:
+        env.pop(var, None)
     src_root = str(_package_source_root())
     existing = env.get("PYTHONPATH", "")
     parts = [p for p in existing.split(os.pathsep) if p]
@@ -68,6 +86,7 @@ def _spawn_detached_watcher(
     concurrency: int,
     poll_interval: float,
     default_runner: str = "agy",
+    skip_permissions: bool = False,
     verbose: bool = False,
 ) -> subprocess.Popen[bytes]:
     python_bin = _select_detached_python()
@@ -84,6 +103,8 @@ def _spawn_detached_watcher(
         "--default-runner",
         default_runner,
     ]
+    if skip_permissions:
+        cmd.append("--skip-permissions")
     if verbose:
         cmd.append("--verbose")
 
@@ -157,6 +178,7 @@ def _cmd_start(args: argparse.Namespace) -> int:
             poll_interval=args.poll_interval,
             once=False,
             default_runner=args.default_runner,
+            default_skip_permissions=args.skip_permissions,
             verbose=args.verbose,
         )
 
@@ -165,6 +187,7 @@ def _cmd_start(args: argparse.Namespace) -> int:
         concurrency=args.concurrency,
         poll_interval=args.poll_interval,
         default_runner=args.default_runner,
+        skip_permissions=args.skip_permissions,
         verbose=args.verbose,
     )
 
@@ -179,6 +202,9 @@ def _cmd_start(args: argparse.Namespace) -> int:
         time.sleep(0.1)
 
     if status is not None:
+        # Intentionally detached daemon: mark Popen returncode so Popen.__del__
+        # does not emit a spurious ResourceWarning when `_cmd_start` returns.
+        proc.returncode = 0
         print(
             f"Watcher started (PID {status['pid']})\n"
             f"Tasks dir: {paths.root}\n"
@@ -197,6 +223,8 @@ def _cmd_stop(args: argparse.Namespace) -> int:
     paths = TaskPaths(resolve_tasks_dir(args.tasks_dir))
     status = read_watcher_status(paths.pid_file)
     if status is None:
+        cleanup_orphaned_workers(paths)
+        paths.stop_file.unlink(missing_ok=True)
         if paths.pid_file.exists():
             paths.pid_file.unlink(missing_ok=True)
             print(f"Watcher is STOPPED (cleaned stale {paths.pid_file})")
@@ -205,7 +233,35 @@ def _cmd_stop(args: argparse.Namespace) -> int:
         return 0
 
     pid = int(status["pid"])
-    stopped = terminate_pid(pid, timeout=5.0)
+    paths.ensure_dirs()
+
+    # 1. Request cooperative shutdown via `.watcher.stop` (works cleanly on Windows
+    #    pythonw.exe as well as POSIX) and send SIGTERM on POSIX.
+    try:
+        paths.stop_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+    if os.name != "nt":
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+    grace_deadline = time.monotonic() + 10.0
+    while time.monotonic() < grace_deadline:
+        if not is_pid_alive(pid):
+            break
+        time.sleep(0.1)
+
+    # 2. Fall back to process-tree kill if the watcher did not exit gracefully in time.
+    stopped = not is_pid_alive(pid) or kill_process_tree(pid, timeout=5.0)
+
+    # 3. Ensure any orphaned worker subprocesses recorded in processing/*.worker.json
+    #    are also terminated before returning so `restart` never runs duplicate tasks.
+    cleanup_orphaned_workers(paths)
+    paths.stop_file.unlink(missing_ok=True)
+
     if stopped:
         paths.pid_file.unlink(missing_ok=True)
         print(f"Stopped watcher (PID {pid}).")
@@ -276,6 +332,7 @@ def _cmd_run_once(args: argparse.Namespace) -> int:
         poll_interval=0.1,
         once=True,
         default_runner=args.default_runner,
+        default_skip_permissions=args.skip_permissions,
         verbose=args.verbose,
     )
 
@@ -343,6 +400,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--default-runner", default="agy", help="Default runner for tasks without one."
     )
     p_start.add_argument(
+        "--skip-permissions",
+        action="store_true",
+        help="Opt in to skipping runner permission prompts when not set in task frontmatter.",
+    )
+    p_start.add_argument(
         "--foreground",
         action="store_true",
         help="Run the watcher in the foreground instead of detaching.",
@@ -364,6 +426,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_restart.add_argument(
         "--default-runner", default="agy", help="Default runner for tasks without one."
+    )
+    p_restart.add_argument(
+        "--skip-permissions",
+        action="store_true",
+        help="Opt in to skipping runner permission prompts when not set in task frontmatter.",
     )
     p_restart.add_argument("--foreground", action="store_true", help=argparse.SUPPRESS)
     p_restart.add_argument("--verbose", action="store_true", help="Enable verbose logging.")
@@ -395,6 +462,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_once.add_argument("--concurrency", type=int, default=2, help="Max concurrent tasks.")
     p_once.add_argument(
         "--default-runner", default="agy", help="Default runner for tasks without one."
+    )
+    p_once.add_argument(
+        "--skip-permissions",
+        action="store_true",
+        help="Opt in to skipping runner permission prompts when not set in task frontmatter.",
     )
     p_once.add_argument("--verbose", action="store_true", help="Enable verbose logging.")
     p_once.set_defaults(func=_cmd_run_once)

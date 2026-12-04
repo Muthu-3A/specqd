@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -20,6 +21,73 @@ def slugify(text: str, max_length: int = 48) -> str:
     if not cleaned:
         return "task"
     return cleaned[:max_length].rstrip("-._") or "task"
+
+
+def _looks_like_bomless_utf16(raw: bytes) -> str | None:
+    """Detect BOM-less UTF-16 LE/BE text (e.g. ASCII-heavy text with alternating NULs)."""
+    if len(raw) < 4 or len(raw) % 2 != 0:
+        return None
+
+    sample = raw[:4096]
+    pairs = len(sample) // 2
+    even_nulls = sum(1 for i in range(0, len(sample), 2) if sample[i] == 0)
+    odd_nulls = sum(1 for i in range(1, len(sample), 2) if sample[i] == 0)
+    double_nulls = sum(
+        1 for i in range(0, len(sample), 2) if sample[i] == 0 and sample[i + 1] == 0
+    )
+    if double_nulls > 0:
+        return None
+
+    if odd_nulls >= max(2, int(pairs * 0.4)) and even_nulls == 0:
+        return "utf-16-le"
+    if even_nulls >= max(2, int(pairs * 0.4)) and odd_nulls == 0:
+        return "utf-16-be"
+    return None
+
+
+def read_task_text(path: Path) -> str:
+    """Read a Markdown task file resiliently across UTF-8, UTF-16 (PowerShell 5.1), UTF-32, and CP1252.
+
+    Raises ValueError if the file appears to be binary or contains undecodable NUL bytes.
+    """
+    task_path = Path(path)
+    raw = task_path.read_bytes()
+    if not raw:
+        return ""
+
+    # 1. Explicit Unicode BOMs (check 4-byte UTF-32 before 2-byte UTF-16!)
+    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        text = raw.decode("utf-32")
+    elif raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = raw.decode("utf-16")
+    elif raw.startswith(codecs.BOM_UTF8):
+        text = raw.decode("utf-8-sig")
+    else:
+        # 2. Strict UTF-8
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            # 3. BOM-less UTF-16 LE/BE heuristic
+            utf16_enc = _looks_like_bomless_utf16(raw)
+            if utf16_enc is not None:
+                text = raw.decode(utf16_enc)
+            elif b"\x00" in raw:
+                raise ValueError(
+                    f"Task file {task_path.name!r} appears to be binary or corrupt (contains NUL bytes)."
+                ) from None
+            else:
+                # 4. Legacy single-byte Windows-1252 / Latin-1 text fallback
+                try:
+                    text = raw.decode("cp1252")
+                except UnicodeDecodeError:
+                    text = raw.decode("latin-1")
+
+    if "\x00" in text:
+        raise ValueError(
+            f"Task file {task_path.name!r} contains embedded NUL characters after decoding."
+        )
+
+    return text
 
 
 def _strip_inline_comment(value: str) -> str:
@@ -239,7 +307,7 @@ def _as_bool(value: Any, default: bool = False) -> bool:
         lower = value.strip().lower()
         if lower in ("true", "yes", "on", "1"):
             return True
-        if lower in ("false", "no", "off", "0"):
+        if lower in ("false", "no", "off", "0", ""):
             return False
     return default
 
@@ -304,6 +372,10 @@ class TaskSpec:
         return _as_str_list(self.metadata.get("add_dirs"))
 
     @property
+    def pass_env(self) -> list[str]:
+        return _as_str_list(self.metadata.get("pass_env"))
+
+    @property
     def model(self) -> str | None:
         value = self.metadata.get("model")
         if value is None:
@@ -327,6 +399,14 @@ class TaskSpec:
     def sandbox(self) -> bool:
         return _as_bool(self.metadata.get("sandbox"), False)
 
+    @property
+    def skip_permissions(self) -> bool:
+        return _as_bool(self.metadata.get("skip_permissions"), False)
+
+    @property
+    def disable_slash_commands(self) -> bool:
+        return _as_bool(self.metadata.get("disable_slash_commands"), True)
+
 
 def _extract_title(metadata: dict[str, Any], body: str, fallback: str) -> str:
     fm_title = metadata.get("title")
@@ -347,7 +427,7 @@ def generate_run_id(slug: str, now: datetime | None = None) -> str:
 def parse_task_file(path: Path, run_id: str | None = None) -> TaskSpec:
     """Read and parse a Markdown task file into a TaskSpec."""
     task_path = Path(path)
-    raw_content = task_path.read_text(encoding="utf-8")
+    raw_content = read_task_text(task_path)
     metadata, body = parse_frontmatter(raw_content)
 
     raw_slug = metadata.get("id") or metadata.get("slug") or task_path.stem
