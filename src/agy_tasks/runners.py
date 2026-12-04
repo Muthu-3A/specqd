@@ -96,6 +96,23 @@ def build_worker_env(
     return env
 
 
+def _deduplicate_dirs(spec: TaskSpec, extra_dirs: list[Path]) -> list[str]:
+    """Expand, resolve, and deduplicate additional directories preserving order."""
+    seen_dirs: set[str] = set()
+    result: list[str] = []
+    for raw_dir in spec.add_dirs:
+        dir_str = str(Path(raw_dir).expanduser().resolve())
+        if dir_str not in seen_dirs:
+            seen_dirs.add(dir_str)
+            result.append(dir_str)
+    for extra in extra_dirs:
+        dir_str = str(Path(extra).expanduser().resolve())
+        if dir_str not in seen_dirs:
+            seen_dirs.add(dir_str)
+            result.append(dir_str)
+    return result
+
+
 def _build_agy_command(
     spec: TaskSpec,
     prompt: str,
@@ -122,25 +139,91 @@ def _build_agy_command(
     if spec.effort:
         cmd.extend(["--effort", spec.effort])
 
-    seen_dirs: set[str] = set()
-    all_dirs: list[Path] = []
-    for raw_dir in spec.add_dirs:
-        all_dirs.append(Path(raw_dir).expanduser().resolve())
-    for extra in extra_dirs:
-        all_dirs.append(Path(extra).expanduser().resolve())
-
-    for directory in all_dirs:
-        dir_str = str(directory)
-        if dir_str not in seen_dirs:
-            seen_dirs.add(dir_str)
-            cmd.extend(["--add-dir", dir_str])
+    for dir_str in _deduplicate_dirs(spec, extra_dirs):
+        cmd.extend(["--add-dir", dir_str])
 
     cmd.append(f"-p={prompt}")
     return cmd
 
 
+def _build_claude_command(
+    spec: TaskSpec,
+    prompt: str,
+    extra_dirs: list[Path],
+) -> list[str]:
+    """Build the headless Claude Code (`claude`) CLI invocation."""
+    binary = resolve_binary(["claude"], env_var="CLAUDE_BIN")
+    cmd: list[str] = [str(binary), "-p", prompt]
+
+    if spec.metadata.get("skip_permissions", True) is not False:
+        cmd.append("--dangerously-skip-permissions")
+
+    if spec.model:
+        cmd.extend(["--model", spec.model])
+
+    if spec.effort:
+        cmd.extend(["--effort", spec.effort])
+
+    for dir_str in _deduplicate_dirs(spec, extra_dirs):
+        cmd.extend(["--add-dir", dir_str])
+
+    return cmd
+
+
+def _build_codex_command(
+    spec: TaskSpec,
+    prompt: str,
+    extra_dirs: list[Path],
+) -> list[str]:
+    """Build the headless OpenAI Codex (`codex exec`) CLI invocation."""
+    binary = resolve_binary(["codex"], env_var="CODEX_BIN")
+    cmd: list[str] = [str(binary), "exec"]
+
+    if spec.sandbox:
+        cmd.extend(["--sandbox", "workspace-write"])
+    elif spec.metadata.get("skip_permissions", True) is not False:
+        cmd.append("--dangerously-bypass-approvals-and-sandbox")
+
+    if spec.model:
+        cmd.extend(["--model", spec.model])
+
+    for dir_str in _deduplicate_dirs(spec, extra_dirs):
+        cmd.extend(["--add-dir", dir_str])
+
+    cmd.extend(["--", prompt])
+    return cmd
+
+
+def _build_gemini_command(
+    spec: TaskSpec,
+    prompt: str,
+    extra_dirs: list[Path],
+) -> list[str]:
+    """Build the headless Gemini CLI (`gemini`) invocation."""
+    binary = resolve_binary(["gemini"], env_var="GEMINI_BIN")
+    cmd: list[str] = [str(binary)]
+
+    if spec.metadata.get("skip_permissions", True) is not False:
+        cmd.append("--yolo")
+
+    if spec.sandbox:
+        cmd.append("--sandbox")
+
+    if spec.model:
+        cmd.extend(["--model", spec.model])
+
+    for dir_str in _deduplicate_dirs(spec, extra_dirs):
+        cmd.extend(["--include-directories", dir_str])
+
+    cmd.extend(["-p", prompt])
+    return cmd
+
+
 RUNNERS: dict[str, RunnerBuilder] = {
     "agy": _build_agy_command,
+    "claude": _build_claude_command,
+    "codex": _build_codex_command,
+    "gemini": _build_gemini_command,
 }
 
 RUNNER_SPECS: dict[str, RunnerSpec] = {
@@ -149,7 +232,27 @@ RUNNER_SPECS: dict[str, RunnerSpec] = {
         builder=_build_agy_command,
         description="Headless Antigravity CLI worker",
     ),
+    "claude": RunnerSpec(
+        name="claude",
+        builder=_build_claude_command,
+        description="Headless Claude Code CLI worker",
+    ),
+    "codex": RunnerSpec(
+        name="codex",
+        builder=_build_codex_command,
+        description="Headless OpenAI Codex CLI worker",
+    ),
+    "gemini": RunnerSpec(
+        name="gemini",
+        builder=_build_gemini_command,
+        description="Headless Gemini CLI worker",
+    ),
 }
+
+
+def list_runners() -> list[RunnerSpec]:
+    """Return all registered runner specifications sorted by name."""
+    return [RUNNER_SPECS[name] for name in sorted(RUNNER_SPECS) if name in RUNNERS]
 
 
 def register_runner(name: str, builder: RunnerBuilder, description: str = "") -> None:
