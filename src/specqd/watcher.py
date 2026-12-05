@@ -18,10 +18,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from agy_tasks.locks import ChildProcessJob, SingleInstanceLock, is_pid_alive, kill_process_tree
-from agy_tasks.parser import TaskSpec, generate_run_id, parse_task_file, slugify
-from agy_tasks.paths import TaskPaths, resolve_tasks_dir
-from agy_tasks.runners import build_invocation, build_worker_env
+from specqd.locks import ChildProcessJob, SingleInstanceLock, is_pid_alive, kill_process_tree
+from specqd.parser import TaskSpec, generate_run_id, parse_task_file, slugify
+from specqd.paths import TaskPaths, resolve_tasks_dir
+from specqd.runners import build_invocation, build_worker_env
 
 IGNORED_TASK_FILENAMES: frozenset[str] = frozenset({"readme.md"})
 IGNORED_TASK_SUFFIXES: tuple[str, ...] = (".tmp.md", ".partial.md", ".result.md")
@@ -99,7 +99,7 @@ def is_ignored_task_filename(name: str) -> bool:
 def configure_logging(paths: TaskPaths, verbose: bool = False) -> logging.Logger:
     """Configure watcher logger safely (including headless pythonw.exe where stdout is None)."""
     paths.logs.mkdir(parents=True, exist_ok=True)
-    logger = logging.getLogger("agy_tasks.watcher")
+    logger = logging.getLogger("specqd.watcher")
     logger.setLevel(logging.DEBUG if verbose else logging.INFO)
     logger.propagate = False
 
@@ -490,7 +490,7 @@ def execute_task(
     worker_registry: ActiveWorkerRegistry | None = None,
 ) -> TaskResult:
     """Parse, isolate, run, log, and report a single claimed task."""
-    log = logger or logging.getLogger("agy_tasks.watcher")
+    log = logger or logging.getLogger("specqd.watcher")
     started_dt = datetime.now(timezone.utc)
     started_at = started_dt.isoformat()
     start_mono = time.monotonic()
@@ -564,7 +564,7 @@ def execute_task(
             popen_kwargs["start_new_session"] = True
 
         with log_path.open("w", encoding="utf-8", errors="replace") as log_file:
-            log_file.write(f"=== agy-tasks run {spec.run_id} ===\n")
+            log_file.write(f"=== specqd run {spec.run_id} ===\n")
             log_file.write(f"Title: {spec.title}\n")
             log_file.write(f"Runner: {spec.runner}\n")
             log_file.write(f"CWD: {workspace.run_dir}\n")
@@ -842,8 +842,8 @@ def run_watcher(
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m agy_tasks.watcher",
-        description="Background task queue watcher for agy-tasks.",
+        prog="python -m specqd.watcher",
+        description="Background task queue watcher for specqd.",
     )
     parser.add_argument("--tasks-dir", default=None, help="Queue directory path.")
     parser.add_argument(

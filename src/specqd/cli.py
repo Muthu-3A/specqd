@@ -1,4 +1,4 @@
-"""Cross-platform CLI for managing the agy-tasks background queue."""
+"""Cross-platform CLI for managing the specqd background queue."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-from agy_tasks import __version__
-from agy_tasks.locks import is_pid_alive, kill_process_tree, read_watcher_status
-from agy_tasks.paths import TaskPaths, resolve_tasks_dir
-from agy_tasks.runners import STRIPPED_ENV_VARS
-from agy_tasks.templates import render_dispatcher_agents_md, render_tasks_readme_md
-from agy_tasks.watcher import cleanup_orphaned_workers, list_pending_tasks, run_watcher
+from specqd import __version__
+from specqd.locks import is_pid_alive, kill_process_tree, read_watcher_status
+from specqd.paths import TaskPaths, resolve_tasks_dir
+from specqd.runners import STRIPPED_ENV_VARS
+from specqd.templates import render_dispatcher_agents_md, render_tasks_readme_md
+from specqd.watcher import cleanup_orphaned_workers, list_pending_tasks, run_watcher
 
 
 def _count_processing_files(directory: Path) -> int:
@@ -64,7 +64,7 @@ def _select_detached_python() -> str:
 
 
 def _package_source_root() -> Path:
-    """Return the parent directory containing the `agy_tasks` package (e.g. `src/`)."""
+    """Return the parent directory containing the `specqd` package (e.g. `src/`)."""
     return Path(__file__).resolve().parent.parent
 
 
@@ -93,7 +93,7 @@ def _spawn_detached_watcher(
     cmd = [
         python_bin,
         "-m",
-        "agy_tasks.watcher",
+        "specqd.watcher",
         "--tasks-dir",
         str(paths.root),
         "--concurrency",
@@ -155,7 +155,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
             )
             print(f"Wrote {agents_path}")
 
-    print(f"Initialized agy-tasks queue at {paths.root}")
+    print(f"Initialized specqd queue at {paths.root}")
     return 0
 
 
@@ -339,10 +339,10 @@ def _cmd_run_once(args: argparse.Namespace) -> int:
 
 def _cmd_service(args: argparse.Namespace) -> int:
     try:
-        from agy_tasks import service  # type: ignore[attr-defined]
+        from specqd import service  # type: ignore[attr-defined]
     except ImportError:
         print(
-            "OS service management (`agy_tasks.service`) is not yet installed in this build.",
+            "OS service management (`specqd.service`) is not yet installed in this build.",
             file=sys.stderr,
         )
         return 1
@@ -360,7 +360,7 @@ def _cmd_service(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="agy-tasks",
+        prog="specqd",
         description="Cross-platform background task queue watcher and CLI.",
     )
     parser.add_argument(

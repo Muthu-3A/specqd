@@ -1,4 +1,4 @@
-"""Dynamic Markdown templates for AGENTS.md and ~/.gemini/tasks/README.md."""
+"""Dynamic Markdown templates for AGENTS.md and ~/.specqd/tasks/README.md."""
 
 from __future__ import annotations
 
@@ -24,9 +24,9 @@ def render_dispatcher_agents_md(home_dir: Path, tasks_root: Path) -> str:
         else str((home_dir / "projects" / "my-repo"))
     )
 
-    return f"""# Background Task Queue Dispatcher (`agy-tasks`)
+    return f"""# Background Task Queue Dispatcher (`specqd`)
 
-This workspace is configured to delegate autonomous background tasks to the local `agy-tasks` watcher.
+This workspace is configured to delegate autonomous background tasks to the local `specqd` watcher.
 
 ## Anti-Recursion Guardrail
 
@@ -39,13 +39,13 @@ This workspace is configured to delegate autonomous background tasks to the loca
 Before dispatching tasks, verify the watcher daemon is running:
 
 ```bash
-agy-tasks status
+specqd status
 ```
 
 If it reports `STOPPED`, start it in the background:
 
 ```bash
-agy-tasks start
+specqd start
 ```
 
 ## Dispatching a Task
@@ -102,7 +102,7 @@ Describe the exact goal, constraints, and verification steps.
 def render_tasks_readme_md(tasks_root: Path) -> str:
     """Render the queue directory README.md."""
     resolved_tasks = _display_path(tasks_root)
-    return f"""# `agy-tasks` Queue Directory
+    return f"""# `specqd` Queue Directory
 
 Queue root: `{resolved_tasks}`
 
@@ -118,14 +118,14 @@ Queue root: `{resolved_tasks}`
 ## Common Commands
 
 ```bash
-agy-tasks init                  # Initialize queue directories and README
-agy-tasks start                 # Start detached background watcher
-agy-tasks status                # Show daemon status and queue counts
-agy-tasks status --json         # Machine-readable status output
-agy-tasks logs -n 100           # Tail watcher.log
-agy-tasks run-once              # Drain current queue in foreground and exit
-agy-tasks restart               # Gracefully stop active workers & watcher, then start fresh
-agy-tasks stop                  # Gracefully stop active workers & background watcher
+specqd init                     # Initialize queue directories and README
+specqd start                    # Start detached background watcher
+specqd status                   # Show daemon status and queue counts
+specqd status --json            # Machine-readable status output
+specqd logs -n 100              # Tail watcher.log
+specqd run-once                 # Drain current queue in foreground and exit
+specqd restart                  # Gracefully stop active workers & watcher, then start fresh
+specqd stop                     # Gracefully stop active workers & background watcher
 ```
 
 ## Example Task File

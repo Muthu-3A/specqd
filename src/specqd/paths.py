@@ -1,4 +1,4 @@
-"""Filesystem path layout for the agy-tasks queue."""
+"""Filesystem path layout for the specqd queue."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from pathlib import Path
 
 
 def default_tasks_root() -> Path:
-    """Return the default tasks directory, honoring AGY_TASKS_DIR if set."""
-    env_dir = os.environ.get("AGY_TASKS_DIR")
+    """Return the default tasks directory, honoring SPECQD_DIR (or legacy AGY_TASKS_DIR)."""
+    env_dir = os.environ.get("SPECQD_DIR") or os.environ.get("AGY_TASKS_DIR")
     if env_dir:
         return Path(env_dir).expanduser().resolve()
-    return (Path.home() / ".gemini" / "tasks").expanduser().resolve()
+    return (Path.home() / ".specqd" / "tasks").expanduser().resolve()
 
 
 def resolve_tasks_dir(tasks_dir: str | Path | None = None) -> Path:
@@ -24,7 +24,7 @@ def resolve_tasks_dir(tasks_dir: str | Path | None = None) -> Path:
 
 @dataclass(frozen=True)
 class TaskPaths:
-    """Canonical directory and control-file paths for an agy-tasks queue."""
+    """Canonical directory and control-file paths for a specqd queue."""
 
     root: Path = field(default_factory=default_tasks_root)
 

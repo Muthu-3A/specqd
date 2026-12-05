@@ -1,4 +1,4 @@
-"""Unit tests for multi-agent CLI runners in agy_tasks.runners."""
+"""Unit tests for multi-agent CLI runners in specqd.runners."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agy_tasks.parser import TaskSpec
-from agy_tasks.runners import (
+from specqd.parser import TaskSpec
+from specqd.runners import (
     RUNNERS,
     RUNNER_SPECS,
     STDIN_PROMPT_INSTRUCTION,

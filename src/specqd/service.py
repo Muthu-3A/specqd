@@ -1,9 +1,9 @@
-"""Cross-platform OS boot/login service installer for agy-tasks.
+"""Cross-platform OS boot/login service installer for specqd.
 
 Supports:
-- Linux: systemd user service (~/.config/systemd/user/agy-tasks.service)
-- macOS: launchd LaunchAgent (~/Library/LaunchAgents/com.agy-tasks.watcher.plist)
-- Windows: Task Scheduler via schtasks (AgyTasksWatcher + .service_runner.pyw)
+- Linux: systemd user service (~/.config/systemd/user/specqd.service)
+- macOS: launchd LaunchAgent (~/Library/LaunchAgents/com.specqd.watcher.plist)
+- Windows: Task Scheduler via schtasks (SpecqdWatcher + .service_runner.pyw)
 """
 
 from __future__ import annotations
@@ -16,11 +16,11 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from agy_tasks.paths import TaskPaths, resolve_tasks_dir
+from specqd.paths import TaskPaths, resolve_tasks_dir
 
-SYSTEMD_UNIT_NAME = "agy-tasks.service"
-LAUNCHD_LABEL = "com.agy-tasks.watcher"
-WINDOWS_TASK_NAME = "AgyTasksWatcher"
+SYSTEMD_UNIT_NAME = "specqd.service"
+LAUNCHD_LABEL = "com.specqd.watcher"
+WINDOWS_TASK_NAME = "SpecqdWatcher"
 WINDOWS_RUNNER_FILENAME = ".service_runner.pyw"
 
 
@@ -36,7 +36,7 @@ def detect_platform() -> str:
 
 
 def package_src_dir() -> Path:
-    """Return the parent directory containing the `agy_tasks` package."""
+    """Return the parent directory containing the `specqd` package."""
     return Path(__file__).resolve().parent.parent
 
 
@@ -89,12 +89,12 @@ def render_systemd_unit(
     poll_interval: float,
     pythonpath: str | Path | None = None,
 ) -> str:
-    """Render a systemd --user service unit file for the agy-tasks watcher."""
+    """Render a systemd --user service unit file for the specqd watcher."""
     tasks_str = str(tasks_dir)
     cmd_parts = [
         str(python_exe),
         "-m",
-        "agy_tasks.watcher",
+        "specqd.watcher",
         "--tasks-dir",
         tasks_str,
         "--concurrency",
@@ -120,7 +120,7 @@ def render_systemd_unit(
 
     sections = [
         "[Unit]\n"
-        "Description=agy-tasks Background Task Queue Watcher\n"
+        "Description=specqd Background Task Queue Watcher\n"
         "After=default.target",
         "[Service]\n" + "\n".join(service_lines),
         "[Install]\n"
@@ -137,14 +137,14 @@ def render_launchd_plist(
     log_dir: str | Path,
     pythonpath: str | Path | None = None,
 ) -> bytes:
-    """Render a macOS launchd LaunchAgent XML plist for the agy-tasks watcher."""
+    """Render a macOS launchd LaunchAgent XML plist for the specqd watcher."""
     log_root = Path(log_dir)
     payload: dict[str, object] = {
         "Label": LAUNCHD_LABEL,
         "ProgramArguments": [
             str(python_exe),
             "-m",
-            "agy_tasks.watcher",
+            "specqd.watcher",
             "--tasks-dir",
             str(tasks_dir),
             "--concurrency",
@@ -172,7 +172,7 @@ def render_windows_runner_script(
 ) -> str:
     """Render the `.service_runner.pyw` launcher script for Windows Task Scheduler."""
     lines = [
-        '"""Auto-generated Windows background launcher for agy-tasks watcher."""',
+        '"""Auto-generated Windows background launcher for specqd watcher."""',
         "",
         "import sys",
         "",
@@ -188,7 +188,7 @@ def render_windows_runner_script(
         )
     lines.extend(
         [
-            "from agy_tasks.watcher import run_watcher",
+            "from specqd.watcher import run_watcher",
             "",
             "",
             'if __name__ == "__main__":',
@@ -422,7 +422,7 @@ def _windows_status(paths: TaskPaths) -> int:
 
 
 def handle_service_command(args: argparse.Namespace) -> int:
-    """Dispatch `agy-tasks service <install|uninstall|status>` for the host OS."""
+    """Dispatch `specqd service <install|uninstall|status>` for the host OS."""
     action = getattr(args, "service_action", None)
     tasks_dir = getattr(args, "tasks_dir", None)
     concurrency = int(getattr(args, "concurrency", 2))

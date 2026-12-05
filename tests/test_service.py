@@ -1,4 +1,4 @@
-"""Unit tests for cross-platform OS boot service installer (`agy_tasks.service`)."""
+"""Unit tests for cross-platform OS boot service installer (`specqd.service`)."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agy_tasks.cli import main as cli_main
-from agy_tasks.service import (
+from specqd.cli import main as cli_main
+from specqd.service import (
     LAUNCHD_LABEL,
     SYSTEMD_UNIT_NAME,
     WINDOWS_RUNNER_FILENAME,
@@ -57,20 +57,20 @@ def _make_args(
 
 class TestDetectPlatform(unittest.TestCase):
     def test_detect_windows(self) -> None:
-        with mock.patch("agy_tasks.service.os.name", "nt"):
+        with mock.patch("specqd.service.os.name", "nt"):
             self.assertEqual(detect_platform(), "windows")
 
     def test_detect_macos(self) -> None:
         with (
-            mock.patch("agy_tasks.service.os.name", "posix"),
-            mock.patch("agy_tasks.service.sys.platform", "darwin"),
+            mock.patch("specqd.service.os.name", "posix"),
+            mock.patch("specqd.service.sys.platform", "darwin"),
         ):
             self.assertEqual(detect_platform(), "macos")
 
     def test_detect_linux(self) -> None:
         with (
-            mock.patch("agy_tasks.service.os.name", "posix"),
-            mock.patch("agy_tasks.service.sys.platform", "linux"),
+            mock.patch("specqd.service.os.name", "posix"),
+            mock.patch("specqd.service.sys.platform", "linux"),
         ):
             self.assertEqual(detect_platform(), "linux")
 
@@ -79,20 +79,20 @@ class TestRenderHelpers(unittest.TestCase):
     def test_render_systemd_unit(self) -> None:
         unit = render_systemd_unit(
             python_exe="/usr/bin/python3",
-            tasks_dir="/home/alice/.gemini/tasks",
+            tasks_dir="/home/alice/.specqd/tasks",
             concurrency=4,
             poll_interval=2.0,
-            pythonpath="/opt/agy-tasks/src",
+            pythonpath="/opt/specqd/src",
         )
         self.assertIn("[Unit]", unit)
         self.assertIn("[Service]", unit)
         self.assertIn("[Install]", unit)
         self.assertIn("ExecStart=", unit)
         self.assertIn("Restart=always", unit)
-        self.assertIn("--tasks-dir /home/alice/.gemini/tasks", unit)
+        self.assertIn("--tasks-dir /home/alice/.specqd/tasks", unit)
         self.assertIn("--concurrency 4", unit)
         self.assertIn("--poll-interval 2.0", unit)
-        self.assertIn('Environment="PYTHONPATH=/opt/agy-tasks/src"', unit)
+        self.assertIn('Environment="PYTHONPATH=/opt/specqd/src"', unit)
         self.assertIn("WantedBy=default.target", unit)
 
     def test_render_systemd_unit_quotes_spaces_and_omits_optional_pythonpath(self) -> None:
@@ -110,11 +110,11 @@ class TestRenderHelpers(unittest.TestCase):
     def test_render_launchd_plist(self) -> None:
         raw = render_launchd_plist(
             python_exe="/usr/local/bin/python3",
-            tasks_dir="/Users/alice/.gemini/tasks",
+            tasks_dir="/Users/alice/.specqd/tasks",
             concurrency=3,
             poll_interval=2.5,
-            log_dir="/Users/alice/.gemini/tasks/logs",
-            pythonpath="/Users/alice/src/agy-tasks/src",
+            log_dir="/Users/alice/.specqd/tasks/logs",
+            pythonpath="/Users/alice/src/specqd/src",
         )
         self.assertIsInstance(raw, bytes)
         data = plistlib.loads(raw)
@@ -126,40 +126,40 @@ class TestRenderHelpers(unittest.TestCase):
             [
                 "/usr/local/bin/python3",
                 "-m",
-                "agy_tasks.watcher",
+                "specqd.watcher",
                 "--tasks-dir",
-                "/Users/alice/.gemini/tasks",
+                "/Users/alice/.specqd/tasks",
                 "--concurrency",
                 "3",
                 "--poll-interval",
                 "2.5",
             ],
         )
-        self.assertEqual(data["WorkingDirectory"], "/Users/alice/.gemini/tasks")
+        self.assertEqual(data["WorkingDirectory"], "/Users/alice/.specqd/tasks")
         self.assertTrue(data["StandardOutPath"].endswith("launchd.stdout.log"))
         self.assertTrue(data["StandardErrorPath"].endswith("launchd.stderr.log"))
         self.assertEqual(
             data["EnvironmentVariables"],
-            {"PYTHONPATH": "/Users/alice/src/agy-tasks/src"},
+            {"PYTHONPATH": "/Users/alice/src/specqd/src"},
         )
 
     def test_render_windows_runner_script_and_schtasks_cmd(self) -> None:
         script = render_windows_runner_script(
-            tasks_dir=r"C:\Users\alice\.gemini\tasks",
+            tasks_dir=r"C:\Users\alice\.specqd\tasks",
             concurrency=3,
             poll_interval=1.25,
-            pythonpath=r"C:\dev\agy-tasks\src",
+            pythonpath=r"C:\dev\specqd\src",
         )
         # Ensure generated script is syntactically valid Python
         compile(script, WINDOWS_RUNNER_FILENAME, "exec")
         self.assertIn("sys.path.insert(0, _SRC_DIR)", script)
-        self.assertIn("from agy_tasks.watcher import run_watcher", script)
+        self.assertIn("from specqd.watcher import run_watcher", script)
         self.assertIn("concurrency=3", script)
         self.assertIn("poll_interval=1.25", script)
 
         cmd = build_windows_schtasks_create_cmd(
             pythonw_exe=r"C:\Python312\pythonw.exe",
-            runner_script=r"C:\Users\alice\.gemini\tasks\.service_runner.pyw",
+            runner_script=r"C:\Users\alice\.specqd\tasks\.service_runner.pyw",
         )
         self.assertEqual(
             cmd,
@@ -171,7 +171,7 @@ class TestRenderHelpers(unittest.TestCase):
                 "/SC",
                 "ONLOGON",
                 "/TR",
-                r'"C:\Python312\pythonw.exe" "C:\Users\alice\.gemini\tasks\.service_runner.pyw"',
+                r'"C:\Python312\pythonw.exe" "C:\Users\alice\.specqd\tasks\.service_runner.pyw"',
                 "/F",
             ],
         )
@@ -186,8 +186,8 @@ class TestHandleServiceCommand(unittest.TestCase):
             unit_file = fake_home / ".config" / "systemd" / "user" / SYSTEMD_UNIT_NAME
 
             with (
-                mock.patch("agy_tasks.service.detect_platform", return_value="linux"),
-                mock.patch("agy_tasks.service.Path.home", return_value=fake_home),
+                mock.patch("specqd.service.detect_platform", return_value="linux"),
+                mock.patch("specqd.service.Path.home", return_value=fake_home),
                 mock.patch("subprocess.run") as mock_run,
             ):
                 # install
@@ -252,8 +252,8 @@ class TestHandleServiceCommand(unittest.TestCase):
             plist_file = fake_home / "Library" / "LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
 
             with (
-                mock.patch("agy_tasks.service.detect_platform", return_value="macos"),
-                mock.patch("agy_tasks.service.Path.home", return_value=fake_home),
+                mock.patch("specqd.service.detect_platform", return_value="macos"),
+                mock.patch("specqd.service.Path.home", return_value=fake_home),
                 mock.patch("subprocess.run") as mock_run,
             ):
                 # install
@@ -316,7 +316,7 @@ class TestHandleServiceCommand(unittest.TestCase):
             runner_file = tasks_dir.resolve() / WINDOWS_RUNNER_FILENAME
 
             with (
-                mock.patch("agy_tasks.service.detect_platform", return_value="windows"),
+                mock.patch("specqd.service.detect_platform", return_value="windows"),
                 mock.patch("subprocess.run") as mock_run,
             ):
                 # install
@@ -341,7 +341,7 @@ class TestHandleServiceCommand(unittest.TestCase):
 
                 # status (installed)
                 mock_run.reset_mock()
-                mock_run.return_value = _completed(returncode=0, stdout="TaskName: AgyTasksWatcher")
+                mock_run.return_value = _completed(returncode=0, stdout="TaskName: SpecqdWatcher")
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     rc = handle_service_command(_make_args("status", tasks_dir))
@@ -379,7 +379,7 @@ class TestHandleServiceCommand(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tasks_dir = Path(tmp) / "tasks"
             with (
-                mock.patch("agy_tasks.service.detect_platform", return_value="windows"),
+                mock.patch("specqd.service.detect_platform", return_value="windows"),
                 mock.patch("subprocess.run", return_value=_completed(returncode=1)),
             ):
                 out = io.StringIO()

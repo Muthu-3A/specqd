@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from agy_tasks.parser import TaskSpec
+from specqd.parser import TaskSpec
 
 STRIPPED_ENV_VARS: tuple[str, ...] = (
     "ANTIGRAVITY_LS_ADDRESS",

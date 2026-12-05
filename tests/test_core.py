@@ -1,4 +1,4 @@
-"""Comprehensive unit tests for agy-tasks core package and CLI."""
+"""Comprehensive unit tests for specqd core package and CLI."""
 
 from __future__ import annotations
 
@@ -12,17 +12,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agy_tasks import __version__
-from agy_tasks.cli import main as cli_main
-from agy_tasks.locks import SingleInstanceLock, is_pid_alive, read_watcher_status
-from agy_tasks.parser import (
+from specqd import __version__
+from specqd.cli import main as cli_main
+from specqd.locks import SingleInstanceLock, is_pid_alive, read_watcher_status
+from specqd.parser import (
     TaskSpec,
     _parse_yaml_fallback,
     parse_frontmatter,
     parse_task_file,
 )
-from agy_tasks.paths import TaskPaths
-from agy_tasks.runners import (
+from specqd.paths import TaskPaths, default_tasks_root
+from specqd.runners import (
     RUNNERS,
     STRIPPED_ENV_VARS,
     build_command,
@@ -30,7 +30,7 @@ from agy_tasks.runners import (
     register_runner,
     resolve_binary,
 )
-from agy_tasks.watcher import prepare_workspace, run_watcher
+from specqd.watcher import prepare_workspace, run_watcher
 
 
 class TestParser(unittest.TestCase):
@@ -413,22 +413,52 @@ class TestCLI(unittest.TestCase):
 
     def test_cli_service_lazy_import_message(self) -> None:
         import unittest.mock
-        import agy_tasks
+        import specqd
 
         err_buf = io.StringIO()
-        had_attr = hasattr(agy_tasks, "service")
-        prev_attr = getattr(agy_tasks, "service", None)
+        had_attr = hasattr(specqd, "service")
+        prev_attr = getattr(specqd, "service", None)
         if had_attr:
-            delattr(agy_tasks, "service")
+            delattr(specqd, "service")
         try:
-            with unittest.mock.patch.dict(sys.modules, {"agy_tasks.service": None}):
+            with unittest.mock.patch.dict(sys.modules, {"specqd.service": None}):
                 with contextlib.redirect_stderr(err_buf):
                     rc = cli_main(["service", "status"])
         finally:
             if had_attr:
-                setattr(agy_tasks, "service", prev_attr)
+                setattr(specqd, "service", prev_attr)
         self.assertEqual(rc, 1)
         self.assertIn("service", err_buf.getvalue().lower())
+
+    def test_default_tasks_root_env_and_fallback(self) -> None:
+        import unittest.mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            custom_new = Path(tmp) / "specqd-root"
+            custom_legacy = Path(tmp) / "legacy-root"
+
+            with unittest.mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("SPECQD_DIR", None)
+                os.environ.pop("AGY_TASKS_DIR", None)
+                self.assertEqual(
+                    default_tasks_root(),
+                    (Path.home() / ".specqd" / "tasks").expanduser().resolve(),
+                )
+
+            with unittest.mock.patch.dict(
+                os.environ,
+                {"SPECQD_DIR": str(custom_new), "AGY_TASKS_DIR": str(custom_legacy)},
+                clear=False,
+            ):
+                self.assertEqual(default_tasks_root(), custom_new.resolve())
+
+            with unittest.mock.patch.dict(
+                os.environ,
+                {"AGY_TASKS_DIR": str(custom_legacy)},
+                clear=False,
+            ):
+                os.environ.pop("SPECQD_DIR", None)
+                self.assertEqual(default_tasks_root(), custom_legacy.resolve())
 
     def test_version_exposed(self) -> None:
         self.assertEqual(__version__, "0.1.0")

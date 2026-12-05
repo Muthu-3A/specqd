@@ -16,12 +16,12 @@ skip_permissions: true
 Perform an independent security, concurrency, and cross-platform edge-case review of the codebase.
 
 > **Multi-Agent Fan-Out Tip**
-> Copy this spec three times into `~/.gemini/tasks/` with different `id:` and `runner:` values:
+> Copy this spec three times into `~/.specqd/tasks/` with different `id:` and `runner:` values:
 > - `03a-review-claude.md` (`runner: claude`)
 > - `03b-review-codex.md` (`runner: codex`)
 > - `03c-review-agy.md` (`runner: agy`)
 >
-> With `agy-tasks start --concurrency 3`, all three agents run simultaneously in separate `git worktree` checkouts and write independent findings to `~/.gemini/tasks/completed/`.
+> With `specqd start --concurrency 3`, all three agents run simultaneously in separate `git worktree` checkouts and write independent findings to `~/.specqd/tasks/completed/`.
 
 ## Review Checklist
 

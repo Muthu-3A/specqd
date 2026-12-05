@@ -27,8 +27,8 @@ jobs:
 
       - name: Configure git identity for worktree tests
         run: |
-          git config --global user.name "agy-tasks-ci"
-          git config --global user.email "ci@agy-tasks.local"
+          git config --global user.name "specqd-ci"
+          git config --global user.email "ci@specqd.local"
 
       - name: Install package
         run: |
@@ -40,5 +40,5 @@ jobs:
 
       - name: CLI smoke test
         run: |
-          agy-tasks --version
-          agy-tasks status --json
+          specqd --version
+          specqd status --json

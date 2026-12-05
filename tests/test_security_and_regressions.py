@@ -14,12 +14,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agy_tasks.cli import main as cli_main
-from agy_tasks.locks import is_pid_alive, terminate_pid
-from agy_tasks.parser import TaskSpec, parse_task_file
-from agy_tasks.paths import TaskPaths
-from agy_tasks.runners import RUNNERS, build_command, build_worker_env, register_runner
-from agy_tasks.watcher import list_pending_tasks, recover_orphans, run_watcher
+from specqd.cli import main as cli_main
+from specqd.locks import is_pid_alive, terminate_pid
+from specqd.parser import TaskSpec, parse_task_file
+from specqd.paths import TaskPaths
+from specqd.runners import RUNNERS, build_command, build_worker_env, register_runner
+from specqd.watcher import list_pending_tasks, recover_orphans, run_watcher
 
 
 class TestSecurityAndRegressions(unittest.TestCase):
